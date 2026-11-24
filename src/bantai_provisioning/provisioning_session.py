@@ -155,11 +155,23 @@ class ProvisioningSession:
             self._connected_to_hotspot = True
             self.hotspot_config.mark_connected()
 
-            return self.handshake.encrypt_server_message({
+            stream_ip = self._wait_for_hotspot_ip()
+            response = {
                 "type": "hotspot_response",
                 "success": True,
                 "ssid": ssid,
+                "mdns_host": "bantai.local",
+                "stream_host": "bantai.local",
+                "stream_port": 8000,
                 "message": "Connected to hotspot successfully",
+            }
+            if stream_ip:
+                response["ip_address"] = stream_ip
+                response["stream_host"] = stream_ip
+                response["stream_url"] = f"http://{stream_ip}:8000"
+
+            return self.handshake.encrypt_server_message({
+                **response,
             })
 
         return self.handshake.encrypt_server_message({
@@ -222,6 +234,57 @@ class ProvisioningSession:
         except Exception as e:
             print(f"[BANTAI] Connection error: {e}")
             return False
+
+    def _wait_for_hotspot_ip(self, timeout_seconds: int = 15) -> Optional[str]:
+        """Return the Pi's IPv4 address after joining the phone hotspot."""
+        deadline = time.monotonic() + timeout_seconds
+
+        while time.monotonic() < deadline:
+            try:
+                result = subprocess.run(
+                    [
+                        "nmcli",
+                        "-t",
+                        "-f",
+                        "DEVICE,TYPE,STATE,CONNECTION",
+                        "device",
+                        "status",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                if result.returncode == 0:
+                    for line in result.stdout.splitlines():
+                        fields = line.split(":")
+                        if len(fields) >= 4 and fields[1] == "wifi" and fields[2] == "connected":
+                            device = fields[0]
+                            address_result = subprocess.run(
+                                [
+                                    "nmcli",
+                                    "-g",
+                                    "IP4.ADDRESS",
+                                    "device",
+                                    "show",
+                                    device,
+                                ],
+                                capture_output=True,
+                                text=True,
+                                timeout=5,
+                            )
+                            if address_result.returncode == 0:
+                                for address in address_result.stdout.splitlines():
+                                    ip = address.strip().split("/", 1)[0]
+                                    if ip and not ip.startswith("127."):
+                                        print(f"[BANTAI] Stream IP address: {ip}")
+                                        return ip
+            except Exception as e:
+                print(f"[BANTAI] Failed to read hotspot IP: {e}")
+
+            time.sleep(1)
+
+        print("[BANTAI] Hotspot IP address was not assigned before timeout")
+        return None
 
     @property
     def is_connected_to_hotspot(self) -> bool:
