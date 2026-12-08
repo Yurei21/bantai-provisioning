@@ -19,12 +19,20 @@ class HotspotConfig:
         self.config_dir.mkdir(parents=True, exist_ok=True)
         self.credentials_file = config_dir / "hotspot_credentials.json"
 
-    def save_credentials(self, ssid: str, password: str) -> bool:
+    def save_credentials(
+        self,
+        ssid: str,
+        password: str,
+        user_id: str,
+        device_id: str,
+    ) -> bool:
         """Save hotspot credentials for the Pi to connect to."""
         try:
             credentials = {
                 "ssid": ssid,
                 "password": password,
+                "user_id": user_id,
+                "device_id": device_id,
                 "timestamp": time.time(),
                 "connected": False,
             }
@@ -140,8 +148,21 @@ class ProvisioningSession:
                 "error": "Missing SSID or password",
             })
 
+        user_id = self.handshake.user_id
+        if not user_id:
+            return self.handshake.encrypt_server_message({
+                "type": "hotspot_response",
+                "success": False,
+                "error": "Missing authorized user ID",
+            })
+
         # Save credentials
-        if not self.hotspot_config.save_credentials(ssid, password):
+        if not self.hotspot_config.save_credentials(
+            ssid,
+            password,
+            user_id,
+            self.handshake.device_id,
+        ):
             return self.handshake.encrypt_server_message({
                 "type": "hotspot_response",
                 "success": False,

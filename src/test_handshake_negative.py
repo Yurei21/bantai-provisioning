@@ -72,12 +72,15 @@ def make_session(setup_token):
     return server, session_key, transcript_hash
 
 
-def make_authorization(session_key, transcript_hash, token):
+def make_authorization(session_key, transcript_hash, token, user_id="test-rider"):
     nonce = secrets.token_bytes(12)
+    payload = {"setup_token": token}
+    if user_id is not None:
+        payload["user_id"] = user_id
 
     ciphertext = AESGCM(session_key).encrypt(
         nonce,
-        json.dumps({"setup_token": token}).encode(),
+        json.dumps(payload).encode(),
         transcript_hash,
     )
 
@@ -103,6 +106,23 @@ def test_wrong_token_rejected():
     print("PASS: Incorrect setup token rejected")
 
 
+def test_missing_user_id_rejected():
+    for user_id in (None, "", "   "):
+        token = secrets.token_urlsafe(32)
+        server, key, transcript_hash = make_session(token)
+
+        message = make_authorization(
+            key,
+            transcript_hash,
+            token,
+            user_id=user_id,
+        )
+
+        assert server.handle_authorization(message) is False
+        assert server.authorized is False
+        assert server.user_id is None
+
+
 def test_tampered_ciphertext_rejected():
     token = secrets.token_urlsafe(32)
     server, key, transcript_hash = make_session(token)
@@ -122,5 +142,6 @@ def test_tampered_ciphertext_rejected():
 
 if __name__ == "__main__":
     test_wrong_token_rejected()
+    test_missing_user_id_rejected()
     test_tampered_ciphertext_rejected()
     print("All negative handshake tests passed.")

@@ -110,6 +110,7 @@ class ProvisioningHandshake:
         ).digest()
 
         self.authorized = False
+        self.user_id: str | None = None
         self._token_consumed = False
         self._session_key = None
         self._transcript_hash = None
@@ -220,8 +221,15 @@ class ProvisioningHandshake:
 
             payload = json.loads(plaintext.decode("utf-8"))
             supplied_token = payload["setup_token"]
+            supplied_user_id = payload["user_id"]
 
             if not isinstance(supplied_token, str):
+                return False
+            if (
+                not isinstance(supplied_user_id, str)
+                or not supplied_user_id.strip()
+                or len(supplied_user_id) > 256
+            ):
                 return False
 
             supplied_hash = hashlib.sha256(
@@ -246,6 +254,7 @@ class ProvisioningHandshake:
 
         # Accept the token once, but retain the session for provisioning.
         self.authorized = True
+        self.user_id = supplied_user_id.strip()
         self._token_consumed = True
         self._setup_token_hash = b""
 
@@ -331,3 +340,4 @@ class ProvisioningHandshake:
         self._deadline = None
         self._seen_client_nonces.clear()
         self.authorized = False
+        self.user_id = None

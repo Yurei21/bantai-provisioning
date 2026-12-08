@@ -105,10 +105,11 @@ def test_successful_handshake():
         transcript,
     )
 
-    # Encrypt the one-time setup token for the Pi.
+    # Encrypt the one-time setup token and authenticated rider identity.
     nonce = secrets.token_bytes(12)
     plaintext = json.dumps({
-        "setup_token": setup_token
+        "setup_token": setup_token,
+        "user_id": "rider-123",
     }).encode("utf-8")
 
     ciphertext = AESGCM(client_session_key).encrypt(
@@ -125,6 +126,7 @@ def test_successful_handshake():
 
     assert server.handle_authorization(authorization) is True
     assert server.authorized is True
+    assert server.user_id == "rider-123"
     # Replaying the same authorization must fail.
     assert server.handle_authorization(authorization) is False
 
