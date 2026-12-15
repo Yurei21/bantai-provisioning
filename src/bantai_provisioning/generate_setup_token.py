@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-"""Generate a one-time setup token and QR code for BANTAI provisioning."""
+"""Generate or reuse the permanent setup token for BANTAI provisioning."""
 
 import argparse
 import secrets
@@ -12,7 +12,7 @@ import qrcode
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Generate BANTAI provisioning setup token"
+        description="Generate or reuse the permanent BANTAI provisioning token"
     )
     parser.add_argument(
         "--state-dir",
@@ -45,6 +45,10 @@ def main():
             print("Using existing permanent setup token:")
             print(f"\n  {existing_token}\n")
             print(f"QR code saved to: {qr_path}")
+            print(
+                "Run bantai_provisioning.device_identity with the same "
+                "--state-dir to generate the app's permanent device QR."
+            )
             # Regenerate QR in case it's missing
             qr = qrcode.QRCode(
                 version=None,
@@ -90,7 +94,11 @@ def main():
     print("Generated permanent setup token:")
     print(f"\n  {token}\n")
     print(f"QR code saved to: {qr_path}")
-    print("\nThis token will not expire. Print the combined QR for provisioning.")
+    print("\nThis token will not expire.")
+    print(
+        "Run bantai_provisioning.device_identity with the same --state-dir "
+        "to generate the app's permanent device QR."
+    )
 
 
 if __name__ == "__main__":

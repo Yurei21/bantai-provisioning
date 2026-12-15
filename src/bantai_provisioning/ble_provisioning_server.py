@@ -4,7 +4,6 @@
 import argparse
 import asyncio
 import json
-import secrets
 from pathlib import Path
 
 from dbus_next import BusType, Variant
@@ -12,7 +11,11 @@ from dbus_next.aio import MessageBus
 from dbus_next.constants import PropertyAccess
 from dbus_next.service import ServiceInterface, method, dbus_property
 
-from bantai_provisioning.device_identity import build_identity, load_or_create_key
+from bantai_provisioning.device_identity import (
+    build_identity,
+    load_or_create_key,
+    load_or_create_setup_token,
+)
 from bantai_provisioning.provisioning_session import HotspotConfig, ProvisioningSession
 from bantai_provisioning.security import ProvisioningHandshake
 
@@ -245,7 +248,12 @@ class Advertisement(ServiceInterface):
         print("[BANTAI] Advertisement released")
 
 
-async def main(adapter_path: str, state_dir: Path, setup_token: str):
+async def main(
+    adapter_path: str,
+    state_dir: Path,
+    setup_token: str | None = None,
+):
+    setup_token = load_or_create_setup_token(state_dir, setup_token)
     identity = build_identity(state_dir)
     identity_key = load_or_create_key(state_dir)
     hotspot_config = HotspotConfig(state_dir / "hotspot")
@@ -298,5 +306,4 @@ if __name__ == "__main__":
     parser.add_argument("--setup-token")
     args = parser.parse_args()
 
-    token = args.setup_token or secrets.token_urlsafe(32)
-    asyncio.run(main(args.adapter, args.state_dir, token))
+    asyncio.run(main(args.adapter, args.state_dir, args.setup_token))

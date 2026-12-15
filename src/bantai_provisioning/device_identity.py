@@ -4,10 +4,10 @@
 
 import base64
 import hashlib
+import hmac
 import json
 import os
 import secrets
-import time
 from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization
@@ -99,11 +99,75 @@ def load_or_create_key(state_dir: Path) -> Ed25519PrivateKey:
     return private_key
 
 
+def load_or_create_setup_token(
+    state_dir: Path,
+    setup_token: str | None = None,
+) -> str:
+    """Load the permanent setup token, creating it once if needed."""
+    state_dir.mkdir(parents=True, exist_ok=True)
+    state_dir.chmod(0o700)
+    token_path = state_dir / "setup_token.txt"
+
+    if setup_token is not None and not setup_token.strip():
+        raise ValueError("Setup token must not be empty")
+
+    while True:
+        if token_path.is_symlink():
+            raise RuntimeError("Setup token file must not be a symlink.")
+
+        try:
+            fd = os.open(
+                token_path,
+                os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),
+            )
+        except FileNotFoundError:
+            token = setup_token or secrets.token_urlsafe(32)
+            try:
+                fd = os.open(
+                    token_path,
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                    0o600,
+                )
+            except FileExistsError:
+                continue
+
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as file:
+                    file.write(token + "\n")
+                    file.flush()
+                    os.fsync(file.fileno())
+            except Exception:
+                token_path.unlink(missing_ok=True)
+                raise
+            return token
+
+        with os.fdopen(fd, "r", encoding="utf-8") as file:
+            token_stat = os.fstat(file.fileno())
+            if os.name == "posix" and token_stat.st_mode & 0o077:
+                raise RuntimeError(
+                    "Setup token permissions are too permissive. "
+                    "Run chmod 600 on the token file."
+                )
+            token = file.read().strip()
+
+        if not token:
+            raise RuntimeError("Setup token file is empty.")
+        if setup_token is not None and not hmac.compare_digest(
+            token,
+            setup_token,
+        ):
+            raise RuntimeError(
+                "The supplied setup token does not match the persisted token."
+            )
+        return token
+
+
 def build_identity(state_dir: Path) -> dict:
-    """Build the public identity used by the permanent QR code."""
+    """Build the persistent device identity and setup credential for its QR."""
 
     serial = get_pi_serial()
     private_key = load_or_create_key(state_dir)
+    setup_token = load_or_create_setup_token(state_dir)
 
     public_key = private_key.public_key().public_bytes(
         encoding=serialization.Encoding.Raw,
@@ -120,17 +184,8 @@ def build_identity(state_dir: Path) -> dict:
         "ble_service_uuid": BLE_SERVICE_UUID,
         "public_key": public_key_b64,
         "key_fingerprint": fingerprint,
+        "setup_token": setup_token,
     }
-
-    # Include permanent setup token if present (for easier provisioning)
-    try:
-        token_file = state_dir / "setup_token.txt"
-        if token_file.exists():
-            token = token_file.read_text().strip()
-            if token:
-                identity["setup_token"] = token
-    except Exception:
-        pass
 
     return identity
 
@@ -154,7 +209,7 @@ def main():
 
     identity = build_identity(args.state_dir)
 
-    # Generate a permanent QR containing public information only.
+    # This QR contains the persistent setup token and should be protected.
     import qrcode
 
     args.qr_out.parent.mkdir(parents=True, exist_ok=True)
@@ -183,6 +238,7 @@ def main():
     print(f"Public key fingerprint: {identity['key_fingerprint']}")
     print(f"QR code saved to: {args.qr_out}")
     print("Private key remains on the Raspberry Pi.")
+    print("Protect this QR: it contains the permanent setup token.")
 
 
 if __name__ == "__main__":
